@@ -7,6 +7,7 @@ from werkzeug.exceptions import HTTPException
 import extensions
 from auth import bp as auth_bp, load_session, seed_users
 from config import load_config
+from files import bp as files_bp
 from health import bp as health_bp
 
 log = logging.getLogger("shopflow")
@@ -21,6 +22,7 @@ def create_app(overrides=None, db=None, redis=None, es=None):
 
     app.before_request(load_session)
     blueprints = [auth_bp, health_bp]
+    blueprints += [files_bp]
     for blueprint in blueprints:
         app.register_blueprint(blueprint)
 
