@@ -7,6 +7,7 @@ from werkzeug.exceptions import HTTPException
 import extensions
 from auth import bp as auth_bp, load_session, seed_users
 from config import load_config
+from docs import bp as docs_bp
 from files import bp as files_bp
 from health import bp as health_bp
 from logs import bp as logs_bp
@@ -26,6 +27,7 @@ def create_app(overrides=None, db=None, redis=None, es=None):
     blueprints = [auth_bp, health_bp]
     blueprints += [files_bp]
     blueprints += [logs_bp, searches_bp]
+    blueprints += [docs_bp]      # Swagger UI at /docs
     for blueprint in blueprints:
         app.register_blueprint(blueprint)
 
@@ -36,7 +38,7 @@ def create_app(overrides=None, db=None, redis=None, es=None):
 
     @app.get("/")
     def index():
-        return jsonify(service="shopflow-webapp", docs="/health")
+        return jsonify(service="shopflow-webapp", docs="/docs")
 
     prepare_database(app)
     return app
