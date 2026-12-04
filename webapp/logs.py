@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import time
 
 from flask import Blueprint, Response, abort, current_app, g, jsonify, request, stream_with_context
@@ -21,6 +22,8 @@ EXPORT_COLUMNS = ["@timestamp", "level", "service", "event", "message", "order_i
                   "http_status", "client_ip", "file_id"]
 MAX_EXPORT_ROWS = 10000       # Elasticsearch allows from + size up to 10,000
 MAX_PAGE_SIZE = 200
+PARTIAL_FIELDS = ["event", "service"]          # a single word can match a part of these values
+SINGLE_WORD = re.compile(r"^[A-Za-z0-9_]+$")
 
 
 def _list_arg(name):
@@ -45,11 +48,25 @@ def parse_filters():
     return flt
 
 
+def text_clause(text):
+    """Forgiving free-text search. A log matches when ANY of these is true:
+    1. the exact words are found (the original search),
+    2. the words are found in the message with up to 2 typos (q=payent or q=paiement finds "Payment"),
+    3. for a single word, it appears inside an event or service name (q=payment finds PAYMENT_TIMEOUT)."""
+    should = [
+        {"simple_query_string": {"query": text, "fields": TEXT_FIELDS, "default_operator": "and"}},
+        {"match": {"message": {"query": text, "fuzziness": "AUTO", "operator": "and"}}},
+    ]
+    if SINGLE_WORD.match(text):
+        should += [{"wildcard": {field: {"value": "*%s*" % text.lower(), "case_insensitive": True}}}
+                   for field in PARTIAL_FIELDS]
+    return {"bool": {"should": should, "minimum_should_match": 1}}
+
+
 def build_query(flt):
     must, filters = [], []
     if flt["q"]:
-        must.append({"simple_query_string": {"query": flt["q"], "fields": TEXT_FIELDS,
-                                             "default_operator": "and"}})
+        must.append(text_clause(flt["q"]))
     if flt["levels"]:
         filters.append({"terms": {"level": flt["levels"]}})
     if flt["services"]:

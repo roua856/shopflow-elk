@@ -14,8 +14,8 @@ def test_search_builds_the_query_and_returns_items(analyst, es):
                        "&from=2026-11-19&to=2026-11-19").get_json()
     assert body["total"] == 2 and body["items"][0]["id"] == "a1" and body["cached"] is False
     call = es.calls[0]
-    must = call["query"]["bool"]["must"][0]["simple_query_string"]
-    assert must["query"] == "timeout"
+    should = call["query"]["bool"]["must"][0]["bool"]["should"]
+    assert should[0]["simple_query_string"]["query"] == "timeout"
     filters = call["query"]["bool"]["filter"]
     assert {"terms": {"level": ["CRITICAL", "ERROR"]}} in filters
     assert {"terms": {"service": ["payment-api"]}} in filters
@@ -86,3 +86,28 @@ def test_one_log_and_unknown_log(analyst, es):
     assert es.calls[0]["query"] == {"ids": {"values": ["a1"]}}
     es.hits = []
     assert analyst.get("/api/v1/logs/zzz").status_code == 404
+
+
+def _should(es):
+    return es.calls[0]["query"]["bool"]["must"][0]["bool"]["should"]
+
+
+def test_search_tolerates_typos_in_the_message(analyst, es):
+    analyst.get("/api/v1/logs?q=paiement")
+    assert {"match": {"message": {"query": "paiement", "fuzziness": "AUTO", "operator": "and"}}} in _should(es)
+
+
+def test_single_word_also_matches_inside_event_and_service(analyst, es):
+    analyst.get("/api/v1/logs?q=Payment")
+    assert {"wildcard": {"event": {"value": "*payment*", "case_insensitive": True}}} in _should(es)
+    assert {"wildcard": {"service": {"value": "*payment*", "case_insensitive": True}}} in _should(es)
+
+
+def test_several_words_are_not_turned_into_wildcards(analyst, es):
+    analyst.get("/api/v1/logs?q=gateway%20timeout")
+    assert not any("wildcard" in clause for clause in _should(es))
+
+
+def test_wildcard_characters_typed_by_the_user_are_not_passed_on(analyst, es):
+    analyst.get("/api/v1/logs?q=pay*")
+    assert not any("wildcard" in clause for clause in _should(es))
